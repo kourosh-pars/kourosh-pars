@@ -2855,24 +2855,17 @@ a.contact-info__value:hover {
   --dev-panel: rgba(8, 24, 42, 0.72);
   --dev-line: rgba(220, 196, 110, 0.24);
   --dev-line-soft: rgba(246, 243, 234, 0.1);
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas,
-    "Liberation Mono", monospace;
+  --font-mono:
+    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
+    monospace;
 
   position: relative;
   display: flex;
   flex-direction: column;
   min-height: 100vh;
   background:
-    radial-gradient(
-      55% 48% at 88% 0%,
-      rgba(12, 43, 38, 0.75),
-      transparent 68%
-    ),
-    radial-gradient(
-      50% 45% at 8% 12%,
-      rgba(23, 48, 79, 0.85),
-      transparent 72%
-    ),
+    radial-gradient(55% 48% at 88% 0%, rgba(12, 43, 38, 0.75), transparent 68%),
+    radial-gradient(50% 45% at 8% 12%, rgba(23, 48, 79, 0.85), transparent 72%),
     var(--dev-bg);
   color: var(--on-dark);
   font-family: var(--font-fa);
@@ -3151,7 +3144,11 @@ a.contact-info__value:hover {
     linear-gradient(rgba(246, 243, 234, 0.035) 1px, transparent 1px),
     linear-gradient(90deg, rgba(246, 243, 234, 0.035) 1px, transparent 1px);
   background-size: 64px 64px;
-  -webkit-mask-image: radial-gradient(72% 72% at 45% 25%, #000 15%, transparent 78%);
+  -webkit-mask-image: radial-gradient(
+    72% 72% at 45% 25%,
+    #000 15%,
+    transparent 78%
+  );
   mask-image: radial-gradient(72% 72% at 45% 25%, #000 15%, transparent 78%);
   pointer-events: none;
 }

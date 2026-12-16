@@ -2,11 +2,7 @@
 
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
-import {
-  IconArrowUpRight,
-  IconGithub,
-  IconGlobe,
-} from "@/components/Icons";
+import { IconArrowUpRight, IconGithub, IconGlobe } from "@/components/Icons";
 import { DEVELOPER } from "@/lib/developer";
 
 export type WordPressVariant = "wp-login" | "wp-admin" | "wp-config";
@@ -120,7 +116,10 @@ function LoginWindow() {
                 placeholder="••••••••"
               />
             </div>
-            <button type="submit" className="dev-btn dev-btn--gold wp-login__submit">
+            <button
+              type="submit"
+              className="dev-btn dev-btn--gold wp-login__submit"
+            >
               ورود
               <IconArrowUpRight size={16} />
             </button>
@@ -197,9 +196,7 @@ function AdminWindow() {
             {menu.map((item, index) => (
               <span
                 key={item}
-                className={`wp-admin__item ${
-                  index === 0 ? "is-active" : ""
-                }`}
+                className={`wp-admin__item ${index === 0 ? "is-active" : ""}`}
               >
                 {item}
                 <span aria-hidden="true">·</span>
@@ -230,8 +227,9 @@ function AdminWindow() {
               هیچ نوشته‌ای در wp_posts نیست؟
             </span>
             <p>
-              درست است — اما برای پروژه‌ی بعدی تو جای خالی زیاد است. اگر به سایتی
-              مثل همین (فقط بهترش) نیاز داری، توسعه‌دهنده فقط یک کلیک دورتر است.
+              درست است — اما برای پروژه‌ی بعدی تو جای خالی زیاد است. اگر به
+              سایتی مثل همین (فقط بهترش) نیاز داری، توسعه‌دهنده فقط یک کلیک
+              دورتر است.
             </p>
             <a
               className="dev-btn dev-btn--gold dev-btn--sm"
@@ -253,7 +251,11 @@ function ConfigWindow() {
   return (
     <>
       <WindowBar title="wp-config.php — فایل پیدا نشد" />
-      <div className="wp-code" role="figure" aria-label="فایل شوخ‌طبع wp-config.php">
+      <div
+        className="wp-code"
+        role="figure"
+        aria-label="فایل شوخ‌طبع wp-config.php"
+      >
         <div className="wp-code__line">
           <span className="wp-c-comment">{"<?php"}</span>
         </div>

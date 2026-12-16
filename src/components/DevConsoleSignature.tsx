@@ -22,11 +22,7 @@ export function DevConsoleSignature() {
     const key = "color:#8fd1c4;font:500 12px/1.8 Tahoma,sans-serif;";
     const value = "color:#f6f3ea;font:500 12px/1.8 Tahoma,sans-serif;";
 
-    console.log(
-      "%c◆ اشکان صادقی %c توسعه‌دهنده فول‌استک ",
-      badge,
-      badgeLeft,
-    );
+    console.log("%c◆ اشکان صادقی %c توسعه‌دهنده فول‌استک ", badge, badgeLeft);
     console.log(
       "%cاز دیدن این صفحه خوشت آمد؟ بیا با هم یک چیز خوب بسازیم.",
       gold,

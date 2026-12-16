@@ -288,9 +288,7 @@ export function DeveloperProfile() {
                   <IconGithub size={20} />
                 </span>
                 <span className="dev-link-card__body">
-                  <span className="dev-link-card__label">
-                    کد و متن‌باز
-                  </span>
+                  <span className="dev-link-card__label">کد و متن‌باز</span>
                   <span className="dev-link-card__value">
                     {DEVELOPER.githubLabel}
                   </span>
