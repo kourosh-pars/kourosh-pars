@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { isSupabaseReachable } from "@/lib/backend";
+import { geoToLegacyMap } from "@/lib/map";
 import {
   LOCAL_UPLOADS_DIR,
   mutateLocalDb,
@@ -170,16 +171,19 @@ function buildNewBillboard(
   const sortOrder =
     fields.sortOrder ??
     (db.billboards.reduce((max, b) => Math.max(max, b.sortOrder), 0) + 1);
+  const lat = fields.lat ?? 29.628;
+  const lng = fields.lng ?? 52.545;
+  const legacy = geoToLegacyMap(lat, lng);
   const base: Billboard = {
     id,
     code: fields.code ?? `KP-${String(sortOrder).padStart(2, "0")}`,
     title: fields.title ?? "تابلوی جدید",
     locationName: fields.locationName ?? "موقعیت جدید",
     address: fields.address ?? "شیراز",
-    lat: fields.lat ?? 29.61,
-    lng: fields.lng ?? 52.53,
-    mapX: fields.mapX ?? 500,
-    mapY: fields.mapY ?? 350,
+    lat,
+    lng,
+    mapX: fields.mapX ?? legacy.mapX,
+    mapY: fields.mapY ?? legacy.mapY,
     status: fields.status ?? "available",
     widthM: fields.widthM ?? 8,
     heightM: fields.heightM ?? 3,

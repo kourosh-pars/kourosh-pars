@@ -17,10 +17,10 @@ export interface Billboard {
   title: string;
   locationName: string;
   address: string;
-  /** Approximate coordinates for context only (sample inventory). */
+  /** Geographic coordinates (WGS84) — the source of truth for the map marker. */
   lat: number;
   lng: number;
-  /** Normalised position on the stylised Shiraz map (0-1000 x 0-700). */
+  /** Legacy normalised map position (0-1000 x 0-700), derived from lat/lng. */
   mapX: number;
   mapY: number;
   status: BillboardStatus;

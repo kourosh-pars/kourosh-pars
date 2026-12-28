@@ -1,34 +1,21 @@
 "use client";
 
-import {
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type PointerEvent as ReactPointerEvent,
-} from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { BrandPattern } from "@/components/BrandPattern";
 import { BillboardGalleryArt } from "@/components/art/BillboardGalleryArt";
 import { IconCompass, IconPin } from "@/components/Icons";
 import { Reveal } from "@/components/Reveal";
-import { MapScene } from "@/components/map/MapScene";
-import { MapMarker } from "@/components/map/MapMarker";
+import {
+  ShirazMap,
+  type ShirazMapHandle,
+} from "@/components/map/ShirazMap";
 import {
   KIND_LABEL,
   KIND_ORDER,
-  MAP_H,
-  MAP_W,
-  MAX_SCALE,
-  MIN_SCALE,
-  clampCamera,
-  clampMapX,
-  clampMapY,
-  clientToMap,
-  focusOn,
-  type Camera,
+  geoToLegacyMap,
+  roundGeo,
 } from "@/lib/map";
 import { toPersianDigits } from "@/lib/fa";
 import type { Billboard, BillboardImageKind } from "@/lib/types";
@@ -68,26 +55,11 @@ export function BillboardMap({ billboards, source, isAdmin = false }: Props) {
 
   const [selectedId, setSelectedId] = useState(initial?.id ?? "");
   const [activeKind, setActiveKind] = useState<BillboardImageKind>("main");
-  const [camera, setCamera] = useState<Camera>({ scale: 1, x: 0, y: 0 });
-  const [dragging, setDragging] = useState(false);
   const [editMode, setEditMode] = useState(false);
   const [draggingMarkerId, setDraggingMarkerId] = useState<string | null>(null);
   const [saveState, setSaveState] = useState<SaveState>({ type: "idle" });
 
-  const viewportRef = useRef<HTMLDivElement>(null);
-  const panelRef = useRef<HTMLElement>(null);
-  const dragStart = useRef<{
-    clientX: number;
-    clientY: number;
-    camera: Camera;
-  } | null>(null);
-  const markerDrag = useRef<{
-    id: string;
-    pointerId: number;
-    moved: boolean;
-    mapX: number;
-    mapY: number;
-  } | null>(null);
+  const mapRef = useRef<ShirazMapHandle>(null);
 
   const selected = useMemo(
     () => items.find((item) => item.id === selectedId) ?? items[0],
@@ -104,79 +76,38 @@ export function BillboardMap({ billboards, source, isAdmin = false }: Props) {
       setSelectedId(billboard.id);
       setActiveKind("main");
       if (focus) {
-        setCamera(focusOn(billboard.mapX, billboard.mapY, 1.55));
+        mapRef.current?.focusOn(billboard.lat, billboard.lng, 13.2);
       }
     },
     [],
   );
 
-  const zoomBy = useCallback((factor: number) => {
-    setCamera((current) => {
-      const centerX = (MAP_W / 2 - current.x) / current.scale;
-      const centerY = (MAP_H / 2 - current.y) / current.scale;
-      const nextScale = Math.min(
-        MAX_SCALE,
-        Math.max(MIN_SCALE, current.scale * factor),
-      );
-      return {
-        scale: nextScale,
-        x: MAP_W / 2 - centerX * nextScale,
-        y: MAP_H / 2 - centerY * nextScale,
-      };
-    });
+  const zoomBy = useCallback((direction: "in" | "out") => {
+    if (direction === "in") mapRef.current?.zoomIn();
+    else mapRef.current?.zoomOut();
   }, []);
 
   const resetCamera = useCallback(() => {
-    setCamera({ scale: 1, x: 0, y: 0 });
+    mapRef.current?.resetView();
   }, []);
-
-  const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0) return;
-    const target = event.target as Element | null;
-    if (target?.closest(".map-marker, .map-controls")) {
-      return;
-    }
-    (event.currentTarget as HTMLDivElement).setPointerCapture(event.pointerId);
-    dragStart.current = {
-      clientX: event.clientX,
-      clientY: event.clientY,
-      camera,
-    };
-    setDragging(true);
-  };
-
-  const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const start = dragStart.current;
-    if (!start) return;
-    const svg = viewportRef.current?.querySelector("svg");
-    const ctm = svg?.getScreenCTM();
-    const pixelToUser = ctm ? 1 / ctm.a : 1;
-    const dx = (event.clientX - start.clientX) * pixelToUser;
-    const dy = (event.clientY - start.clientY) * pixelToUser;
-    setCamera(
-      clampCamera({
-        scale: start.camera.scale,
-        x: start.camera.x + dx,
-        y: start.camera.y + dy,
-      }),
-    );
-  };
-
-  const endDrag = () => {
-    dragStart.current = null;
-    setDragging(false);
-  };
 
   /* ------------------------- Admin marker dragging ------------------------ */
 
   const persistPosition = useCallback(
-    async (id: string, mapX: number, mapY: number) => {
+    async (id: string, lat: number, lng: number) => {
+      const geo = roundGeo(lat, lng);
+      const { mapX, mapY } = geoToLegacyMap(geo.lat, geo.lng);
       setSaveState({ type: "saving", id });
       try {
         const response = await fetch(`/api/admin/billboards/${id}`, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ mapX, mapY }),
+          body: JSON.stringify({
+            lat: geo.lat,
+            lng: geo.lng,
+            mapX,
+            mapY,
+          }),
         });
         const payload = (await response.json()) as {
           ok?: boolean;
@@ -206,71 +137,63 @@ export function BillboardMap({ billboards, source, isAdmin = false }: Props) {
     [router],
   );
 
-  const handleMarkerPointerDown = (
-    billboard: Billboard,
-    event: ReactPointerEvent<SVGGElement>,
-  ) => {
-    event.stopPropagation();
-    if (!isAdmin || !editMode || event.button !== 0) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    markerDrag.current = {
-      id: billboard.id,
-      pointerId: event.pointerId,
-      moved: false,
-      mapX: billboard.mapX,
-      mapY: billboard.mapY,
-    };
-    setDraggingMarkerId(billboard.id);
-    setSelectedId(billboard.id);
-  };
+  const handleSelectMarker = useCallback(
+    (id: string) => {
+      const billboard = items.find((item) => item.id === id);
+      if (!billboard) return;
+      selectBillboard(billboard, !editMode);
+    },
+    [items, editMode, selectBillboard],
+  );
 
-  const handleMarkerPointerMove = (
-    billboard: Billboard,
-    event: ReactPointerEvent<SVGGElement>,
-  ) => {
-    const drag = markerDrag.current;
-    if (!drag || drag.id !== billboard.id) return;
-    const svg = viewportRef.current?.querySelector("svg");
-    if (!svg) return;
-    const point = clientToMap(svg, event.clientX, event.clientY, camera);
-    const mapX = clampMapX(point.x);
-    const mapY = clampMapY(point.y);
-    drag.moved = true;
-    drag.mapX = mapX;
-    drag.mapY = mapY;
-    setItems((current) =>
-      current.map((item) =>
-        item.id === billboard.id ? { ...item, mapX, mapY } : item,
-      ),
-    );
-  };
+  const handleMarkerDragStart = useCallback(
+    (id: string) => {
+      if (!isAdmin || !editMode) return;
+      setDraggingMarkerId(id);
+      setSelectedId(id);
+      setActiveKind("main");
+    },
+    [isAdmin, editMode],
+  );
 
-  const handleMarkerPointerUp = (
-    billboard: Billboard,
-    event: ReactPointerEvent<SVGGElement>,
-  ) => {
-    const drag = markerDrag.current;
-    if (!drag || drag.id !== billboard.id) return;
-    markerDrag.current = null;
-    setDraggingMarkerId(null);
-    try {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    } catch {
-      // pointer capture may already be released
-    }
-    if (!drag.moved) return;
-    void persistPosition(billboard.id, drag.mapX, drag.mapY);
-  };
+  const handleMarkerDrag = useCallback(
+    (id: string, lat: number, lng: number) => {
+      if (!isAdmin || !editMode) return;
+      const geo = roundGeo(lat, lng);
+      const { mapX, mapY } = geoToLegacyMap(geo.lat, geo.lng);
+      setItems((current) =>
+        current.map((item) =>
+          item.id === id
+            ? { ...item, lat: geo.lat, lng: geo.lng, mapX, mapY }
+            : item,
+        ),
+      );
+    },
+    [isAdmin, editMode],
+  );
 
-  const handleMarkerPointerCancel = () => {
-    markerDrag.current = null;
-    setDraggingMarkerId(null);
-  };
+  const handleMarkerDragEnd = useCallback(
+    (id: string, lat: number, lng: number) => {
+      setDraggingMarkerId(null);
+      if (!isAdmin || !editMode) return;
+      const geo = roundGeo(lat, lng);
+      const { mapX, mapY } = geoToLegacyMap(geo.lat, geo.lng);
+      setItems((current) =>
+        current.map((item) =>
+          item.id === id
+            ? { ...item, lat: geo.lat, lng: geo.lng, mapX, mapY }
+            : item,
+        ),
+      );
+      void persistPosition(id, geo.lat, geo.lng);
+    },
+    [isAdmin, editMode, persistPosition],
+  );
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== "Escape") return;
-      setCamera({ scale: 1, x: 0, y: 0 });
+      mapRef.current?.resetView();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
@@ -373,40 +296,22 @@ export function BillboardMap({ billboards, source, isAdmin = false }: Props) {
             )}
 
             <div
-              ref={viewportRef}
-              className={`map-shell__viewport ${dragging ? "is-dragging" : ""} ${
-                editMode ? "is-editing" : ""
-              }`}
-              onPointerDown={handlePointerDown}
-              onPointerMove={handlePointerMove}
-              onPointerUp={endDrag}
-              onPointerCancel={endDrag}
-              onDoubleClick={() => zoomBy(1.35)}
+              className={`map-shell__viewport ${
+                draggingMarkerId ? "is-dragging-marker" : ""
+              } ${editMode ? "is-editing" : ""}`}
               aria-label="نقشه تعاملی تابلوهای تبلیغاتی شیراز"
             >
-              <MapScene camera={camera}>
-                {items.map((billboard, index) => (
-                  <MapMarker
-                    key={billboard.id}
-                    billboard={billboard}
-                    label={toPersianDigits(index + 1)}
-                    active={billboard.id === selected.id}
-                    dragging={draggingMarkerId === billboard.id}
-                    draggable={editMode}
-                    onSelect={() => selectBillboard(billboard, !editMode)}
-                    onPointerDown={(event) =>
-                      handleMarkerPointerDown(billboard, event)
-                    }
-                    onPointerMove={(event) =>
-                      handleMarkerPointerMove(billboard, event)
-                    }
-                    onPointerUp={(event) =>
-                      handleMarkerPointerUp(billboard, event)
-                    }
-                    onPointerCancel={handleMarkerPointerCancel}
-                  />
-                ))}
-              </MapScene>
+              <ShirazMap
+                ref={mapRef}
+                billboards={items}
+                selectedId={selected.id}
+                editable={isAdmin && editMode}
+                ariaLabel="نقشه تعاملی تابلوهای تبلیغاتی شیراز"
+                onSelect={handleSelectMarker}
+                onMarkerDragStart={handleMarkerDragStart}
+                onMarkerDrag={handleMarkerDrag}
+                onMarkerDragEnd={handleMarkerDragEnd}
+              />
 
               <div
                 className="map-controls"
@@ -417,7 +322,7 @@ export function BillboardMap({ billboards, source, isAdmin = false }: Props) {
                 <button
                   type="button"
                   className="map-control-btn"
-                  onClick={() => zoomBy(1.3)}
+                  onClick={() => zoomBy("in")}
                   aria-label="بزرگ‌نمایی نقشه"
                   title="بزرگ‌نمایی"
                 >
@@ -426,7 +331,7 @@ export function BillboardMap({ billboards, source, isAdmin = false }: Props) {
                 <button
                   type="button"
                   className="map-control-btn"
-                  onClick={() => zoomBy(1 / 1.3)}
+                  onClick={() => zoomBy("out")}
                   aria-label="کوچک‌نمایی نقشه"
                   title="کوچک‌نمایی"
                 >
@@ -464,7 +369,7 @@ export function BillboardMap({ billboards, source, isAdmin = false }: Props) {
               <span>
                 {editMode
                   ? "نشانگرها را بکشید تا موقعیت جدید ذخیره شود · برای جابه‌جایی نقشه پس‌زمینه را بکشید"
-                  : "برای جابه‌جایی نقشه بکشید · برای بزرگ‌نمایی دوبار کلیک کنید"}
+                  : "برای جابه‌جایی نقشه بکشید · با اسکرول یا دوبار کلیک بزرگ‌نمایی کنید"}
               </span>
               <span>
                 <strong>{selected.code}</strong> انتخاب شده است
@@ -474,7 +379,6 @@ export function BillboardMap({ billboards, source, isAdmin = false }: Props) {
 
           {/* Information panel */}
           <aside
-            ref={panelRef}
             className="billboard-panel"
             aria-live="polite"
             aria-label="اطلاعات تابلو انتخاب‌شده"

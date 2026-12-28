@@ -1,14 +1,4 @@
-import type {
-  BillboardImageKind,
-  BillboardStatus,
-} from "@/lib/types";
-
-export const MAP_W = 1000;
-export const MAP_H = 700;
-export const MIN_SCALE = 1;
-export const MAX_SCALE = 2.3;
-
-export type Camera = { scale: number; x: number; y: number };
+import type { BillboardImageKind, BillboardStatus } from "@/lib/types";
 
 export const STATUS_LABEL: Record<BillboardStatus, string> = {
   available: "آماده اجاره",
@@ -43,51 +33,56 @@ export const KIND_SLUG_LABEL: Record<BillboardImageKind, string> = {
   context: "محیطی",
 };
 
-export function clampCamera(camera: Camera): Camera {
-  const scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, camera.scale));
-  const minX = MAP_W - MAP_W * scale;
-  const minY = MAP_H - MAP_H * scale;
+/* ------------------------------ Geographic map ---------------------------- */
+
+/** [lng, lat] — the geographic centre of the map around Shiraz. */
+export const SHIRAZ_CENTER: [number, number] = [52.545, 29.628];
+export const SHIRAZ_DEFAULT_ZOOM = 11.15;
+export const SHIRAZ_MIN_ZOOM = 9;
+export const SHIRAZ_MAX_ZOOM = 18;
+
+/** Keeps the camera around the greater Shiraz area on both basemaps. */
+export const SHIRAZ_MAX_BOUNDS: [[number, number], [number, number]] = [
+  [52.31, 29.4],
+  [52.79, 29.86],
+];
+
+/**
+ * Bounding box that maps the legacy 0–1000 × 0–700 coordinates onto lat/lng.
+ * `lat`/`lng` are the source of truth for markers; these helpers keep the
+ * legacy fields consistent whenever a position is edited or dragged.
+ */
+export const SHIRAZ_MAP_BOUNDS = {
+  north: 29.71,
+  south: 29.54,
+  west: 52.43,
+  east: 52.66,
+};
+
+export const LEGACY_MAP_W = 1000;
+export const LEGACY_MAP_H = 700;
+
+export function geoToLegacyMap(lat: number, lng: number) {
+  const { north, south, west, east } = SHIRAZ_MAP_BOUNDS;
+  const x = ((lng - west) / (east - west)) * LEGACY_MAP_W;
+  const y = ((north - lat) / (north - south)) * LEGACY_MAP_H;
   return {
-    scale,
-    x: Math.min(0, Math.max(minX, camera.x)),
-    y: Math.min(0, Math.max(minY, camera.y)),
+    mapX: Math.min(LEGACY_MAP_W, Math.max(0, Math.round(x))),
+    mapY: Math.min(LEGACY_MAP_H, Math.max(0, Math.round(y))),
   };
 }
 
-export function focusOn(mapX: number, mapY: number, scale: number): Camera {
-  return clampCamera({
-    scale,
-    x: MAP_W / 2 - mapX * scale,
-    y: MAP_H / 2 - mapY * scale,
-  });
-}
-
-export function clampMapX(value: number): number {
-  return Math.min(MAP_W, Math.max(0, Math.round(value)));
-}
-
-export function clampMapY(value: number): number {
-  return Math.min(MAP_H, Math.max(0, Math.round(value)));
-}
-
-/**
- * Converts a viewport pointer coordinate to map coordinates (0-1000 x 0-700),
- * taking the current camera transform into account.
- */
-export function clientToMap(
-  svg: SVGSVGElement,
-  clientX: number,
-  clientY: number,
-  camera: Camera,
-): { x: number; y: number } {
-  const rect = svg.getBoundingClientRect();
-  const scale = Math.min(rect.width / MAP_W, rect.height / MAP_H);
-  const offsetX = (rect.width - MAP_W * scale) / 2;
-  const offsetY = (rect.height - MAP_H * scale) / 2;
-  const svgX = (clientX - rect.left - offsetX) / scale;
-  const svgY = (clientY - rect.top - offsetY) / scale;
+export function legacyMapToGeo(mapX: number, mapY: number) {
+  const { north, south, west, east } = SHIRAZ_MAP_BOUNDS;
   return {
-    x: (svgX - camera.x) / camera.scale,
-    y: (svgY - camera.y) / camera.scale,
+    lat: north - (mapY / LEGACY_MAP_H) * (north - south),
+    lng: west + (mapX / LEGACY_MAP_W) * (east - west),
+  };
+}
+
+export function roundGeo(lat: number, lng: number) {
+  return {
+    lat: Math.round(lat * 1_000_000) / 1_000_000,
+    lng: Math.round(lng * 1_000_000) / 1_000_000,
   };
 }

@@ -7,26 +7,20 @@ import {
   useRef,
   useState,
   type ChangeEvent,
-  type PointerEvent as ReactPointerEvent,
 } from "react";
 import Link from "next/link";
 import { BillboardGalleryArt } from "@/components/art/BillboardGalleryArt";
-import { MapScene } from "@/components/map/MapScene";
-import { MapMarker } from "@/components/map/MapMarker";
+import {
+  ShirazMap,
+  type ShirazMapHandle,
+} from "@/components/map/ShirazMap";
 import {
   KIND_LABEL,
   KIND_ORDER,
-  MAP_W,
-  MAX_SCALE,
-  MIN_SCALE,
   STATUS_LABEL,
   STATUS_ORDER,
-  clampCamera,
-  clampMapX,
-  clampMapY,
-  clientToMap,
-  focusOn,
-  type Camera,
+  geoToLegacyMap,
+  roundGeo,
 } from "@/lib/map";
 import { toPersianDigits } from "@/lib/fa";
 import type {
@@ -95,15 +89,18 @@ function billboardToForm(b: Billboard): FormState {
 }
 
 function formToPatch(form: FormState) {
+  const lat = Number(form.lat);
+  const lng = Number(form.lng);
+  const { mapX, mapY } = geoToLegacyMap(lat, lng);
   return {
     code: form.code,
     title: form.title,
     locationName: form.locationName,
     address: form.address,
-    lat: Number(form.lat),
-    lng: Number(form.lng),
-    mapX: Number(form.mapX),
-    mapY: Number(form.mapY),
+    lat,
+    lng,
+    mapX,
+    mapY,
     status: form.status,
     widthM: Number(form.widthM),
     heightM: Number(form.heightM),
@@ -164,12 +161,6 @@ export function MapEditor({
   const [selectedId, setSelectedId] = useState<string | null>(
     initialSelected?.id ?? null,
   );
-  const [camera, setCamera] = useState<Camera>(() =>
-    initialSelected
-      ? focusOn(initialSelected.mapX, initialSelected.mapY, 1.5)
-      : { scale: 1, x: 0, y: 0 },
-  );
-  const [panning, setPanning] = useState(false);
   const [tab, setTab] = useState<"info" | "images">("info");
   const [form, setForm] = useState<FormState | null>(() =>
     initialSelected ? billboardToForm(initialSelected) : null,
@@ -181,21 +172,9 @@ export function MapEditor({
   const [busyKind, setBusyKind] = useState<BillboardImageKind | null>(null);
   const [altDrafts, setAltDrafts] = useState<Record<string, string>>({});
   const [urlDrafts, setUrlDrafts] = useState<Record<string, string>>({});
-
-  const viewportRef = useRef<HTMLDivElement>(null);
-  const panStart = useRef<{
-    clientX: number;
-    clientY: number;
-    camera: Camera;
-  } | null>(null);
-  const markerDrag = useRef<{
-    id: string;
-    pointerId: number;
-    moved: boolean;
-    mapX: number;
-    mapY: number;
-  } | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
+
+  const mapRef = useRef<ShirazMapHandle>(null);
 
   const selected = useMemo(
     () => items.find((item) => item.id === selectedId) ?? null,
@@ -245,7 +224,7 @@ export function MapEditor({
       setForm(billboardToForm(target));
       setTab("info");
       if (focus) {
-        setCamera(focusOn(target.mapX, target.mapY, 1.5));
+        mapRef.current?.focusOn(target.lat, target.lng, 13.2);
       }
     },
     [items],
@@ -259,71 +238,32 @@ export function MapEditor({
 
   /* ------------------------------ Camera ------------------------------- */
 
-  const zoomBy = useCallback((factor: number) => {
-    setCamera((current) => {
-      const centerX = (MAP_W / 2 - current.x) / current.scale;
-      const centerY = (MAP_W / 2 - current.y) / current.scale;
-      const nextScale = Math.min(
-        MAX_SCALE,
-        Math.max(MIN_SCALE, current.scale * factor),
-      );
-      return {
-        scale: nextScale,
-        x: MAP_W / 2 - centerX * nextScale,
-        y: 350 - centerY * nextScale,
-      };
-    });
+  const zoomBy = useCallback((direction: "in" | "out") => {
+    if (direction === "in") mapRef.current?.zoomIn();
+    else mapRef.current?.zoomOut();
   }, []);
 
   const resetCamera = useCallback(() => {
-    setCamera({ scale: 1, x: 0, y: 0 });
+    mapRef.current?.resetView();
   }, []);
-
-  const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0) return;
-    const target = event.target as Element | null;
-    if (target?.closest(".map-marker, .map-controls")) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    panStart.current = {
-      clientX: event.clientX,
-      clientY: event.clientY,
-      camera,
-    };
-    setPanning(true);
-  };
-
-  const handlePointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const start = panStart.current;
-    if (!start) return;
-    const svg = viewportRef.current?.querySelector("svg");
-    const ctm = svg?.getScreenCTM();
-    const pixelToUser = ctm ? 1 / ctm.a : 1;
-    const dx = (event.clientX - start.clientX) * pixelToUser;
-    const dy = (event.clientY - start.clientY) * pixelToUser;
-    setCamera(
-      clampCamera({
-        scale: start.camera.scale,
-        x: start.camera.x + dx,
-        y: start.camera.y + dy,
-      }),
-    );
-  };
-
-  const endPan = () => {
-    panStart.current = null;
-    setPanning(false);
-  };
 
   /* -------------------------- Marker dragging -------------------------- */
 
   const persistPosition = useCallback(
-    async (id: string, mapX: number, mapY: number) => {
+    async (id: string, lat: number, lng: number) => {
+      const geo = roundGeo(lat, lng);
+      const { mapX, mapY } = geoToLegacyMap(geo.lat, geo.lng);
       const { ok, data } = await apiJson<{ ok?: boolean; billboard?: Billboard }>(
         `/api/admin/billboards/${id}`,
         {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ mapX, mapY }),
+          body: JSON.stringify({
+            lat: geo.lat,
+            lng: geo.lng,
+            mapX,
+            mapY,
+          }),
         },
       );
       if (!ok || !data.billboard) {
@@ -335,6 +275,8 @@ export function MapEditor({
         current
           ? {
               ...current,
+              lat: String(data.billboard!.lat),
+              lng: String(data.billboard!.lng),
               mapX: String(data.billboard!.mapX),
               mapY: String(data.billboard!.mapY),
             }
@@ -343,88 +285,99 @@ export function MapEditor({
       showToast(
         "success",
         `موقعیت ${data.billboard.code} ذخیره شد (${toPersianDigits(
-          data.billboard.mapX,
-        )}، ${toPersianDigits(data.billboard.mapY)}).`,
+          data.billboard.lat.toFixed(5),
+        )}، ${toPersianDigits(data.billboard.lng.toFixed(5))}).`,
       );
     },
     [showToast, updateItem],
   );
 
-  const handleMarkerPointerDown = (
-    billboard: Billboard,
-    event: ReactPointerEvent<SVGGElement>,
-  ) => {
-    event.stopPropagation();
-    if (event.button !== 0) return;
-    event.currentTarget.setPointerCapture(event.pointerId);
-    markerDrag.current = {
-      id: billboard.id,
-      pointerId: event.pointerId,
-      moved: false,
-      mapX: billboard.mapX,
-      mapY: billboard.mapY,
-    };
-    setDraggingId(billboard.id);
-    if (selectedId !== billboard.id) {
-      setSelectedId(billboard.id);
-      setForm(billboardToForm(billboard));
+  const handleMarkerDragStart = useCallback(
+    (id: string) => {
+      setDraggingId(id);
+      if (selectedId === id) return;
+      const target = items.find((item) => item.id === id);
+      if (!target) return;
+      setSelectedId(id);
+      setForm(billboardToForm(target));
       setTab("info");
-    }
-  };
+    },
+    [items, selectedId],
+  );
 
-  const handleMarkerPointerMove = (
-    billboard: Billboard,
-    event: ReactPointerEvent<SVGGElement>,
-  ) => {
-    const drag = markerDrag.current;
-    if (!drag || drag.id !== billboard.id) return;
-    const svg = viewportRef.current?.querySelector("svg");
-    if (!svg) return;
-    const point = clientToMap(svg, event.clientX, event.clientY, camera);
-    const mapX = clampMapX(point.x);
-    const mapY = clampMapY(point.y);
-    if (drag.mapX === mapX && drag.mapY === mapY) return;
-    drag.moved = true;
-    drag.mapX = mapX;
-    drag.mapY = mapY;
-    setItems((current) =>
-      current.map((item) =>
-        item.id === billboard.id ? { ...item, mapX, mapY } : item,
-      ),
-    );
-    setForm((current) =>
-      current && selectedId === billboard.id
-        ? { ...current, mapX: String(mapX), mapY: String(mapY) }
-        : current,
-    );
-  };
+  const handleMarkerDrag = useCallback(
+    (id: string, lat: number, lng: number) => {
+      const geo = roundGeo(lat, lng);
+      const { mapX, mapY } = geoToLegacyMap(geo.lat, geo.lng);
+      setItems((current) =>
+        current.map((item) =>
+          item.id === id
+            ? { ...item, lat: geo.lat, lng: geo.lng, mapX, mapY }
+            : item,
+        ),
+      );
+      setForm((current) =>
+        current && selectedId === id
+          ? {
+              ...current,
+              lat: String(geo.lat),
+              lng: String(geo.lng),
+              mapX: String(mapX),
+              mapY: String(mapY),
+            }
+          : current,
+      );
+    },
+    [selectedId],
+  );
 
-  const handleMarkerPointerUp = (
-    billboard: Billboard,
-    event: ReactPointerEvent<SVGGElement>,
-  ) => {
-    const drag = markerDrag.current;
-    if (!drag || drag.id !== billboard.id) return;
-    markerDrag.current = null;
-    setDraggingId(null);
-    try {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    } catch {
-      // ignore
-    }
-    if (!drag.moved) return;
-    void persistPosition(billboard.id, drag.mapX, drag.mapY);
-  };
-
-  const handleMarkerPointerCancel = () => {
-    markerDrag.current = null;
-    setDraggingId(null);
-  };
+  const handleMarkerDragEnd = useCallback(
+    (id: string, lat: number, lng: number) => {
+      setDraggingId(null);
+      const geo = roundGeo(lat, lng);
+      const { mapX, mapY } = geoToLegacyMap(geo.lat, geo.lng);
+      setItems((current) =>
+        current.map((item) =>
+          item.id === id
+            ? { ...item, lat: geo.lat, lng: geo.lng, mapX, mapY }
+            : item,
+        ),
+      );
+      setForm((current) =>
+        current && selectedId === id
+          ? {
+              ...current,
+              lat: String(geo.lat),
+              lng: String(geo.lng),
+              mapX: String(mapX),
+              mapY: String(mapY),
+            }
+          : current,
+      );
+      void persistPosition(id, geo.lat, geo.lng);
+    },
+    [persistPosition, selectedId],
+  );
 
   /* ------------------------------ Fields ------------------------------- */
 
   const setField = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     setForm((current) => (current ? { ...current, [key]: value } : current));
+  };
+
+  const setGeoField = (key: "lat" | "lng", value: string) => {
+    setForm((current) => {
+      if (!current) return current;
+      const next = { ...current, [key]: value };
+      const lat = Number(next.lat);
+      const lng = Number(next.lng);
+      if (Number.isFinite(lat) && Number.isFinite(lng)) {
+        const { mapX, mapY } = geoToLegacyMap(lat, lng);
+        next.mapX = String(mapX);
+        next.mapY = String(mapY);
+      }
+      return next;
+    });
   };
 
   const handleSave = async () => {
@@ -475,6 +428,9 @@ export function MapEditor({
         code = `KP-${String(nextNumber).padStart(2, "0")}`;
       }
       const maxSort = items.reduce((max, item) => Math.max(max, item.sortOrder), 0);
+      const newLat = 29.628;
+      const newLng = 52.545;
+      const newLegacy = geoToLegacyMap(newLat, newLng);
       const { ok, data } = await apiJson<{ ok?: boolean; billboard?: Billboard }>(
         "/api/admin/billboards",
         {
@@ -485,10 +441,10 @@ export function MapEditor({
             title: "تابلوی جدید",
             locationName: "موقعیت جدید روی نقشه",
             address: "شیراز",
-            lat: 29.61,
-            lng: 52.53,
-            mapX: 500,
-            mapY: 350,
+            lat: newLat,
+            lng: newLng,
+            mapX: newLegacy.mapX,
+            mapY: newLegacy.mapY,
             status: "available",
             widthM: 8,
             heightM: 3,
@@ -513,7 +469,7 @@ export function MapEditor({
       setSelectedId(created.id);
       setForm(billboardToForm(created));
       setTab("info");
-      setCamera(focusOn(created.mapX, created.mapY, 1.5));
+      mapRef.current?.focusOn(created.lat, created.lng, 13.2);
       showToast(
         "success",
         `تابلو جدید با کد ${created.code} ساخته شد. مشخصات را ویرایش و ذخیره کنید.`,
@@ -727,39 +683,30 @@ export function MapEditor({
           </div>
 
           <div
-            ref={viewportRef}
-            className={`map-shell__viewport map-shell__viewport--admin ${
-              panning ? "is-dragging" : ""
+            className={`map-shell__viewport map-shell__viewport--admin is-editing ${
+              draggingId ? "is-dragging-marker" : ""
             }`}
-            onPointerDown={handlePointerDown}
-            onPointerMove={handlePointerMove}
-            onPointerUp={endPan}
-            onPointerCancel={endPan}
-            onDoubleClick={() => zoomBy(1.35)}
           >
-            <MapScene camera={camera}>
-              {sorted.map((billboard, index) => (
-                <MapMarker
-                  key={billboard.id}
-                  billboard={billboard}
-                  label={toPersianDigits(index + 1)}
-                  active={billboard.id === selectedId}
-                  dragging={draggingId === billboard.id}
-                  draggable
-                  onSelect={() => selectBillboard(billboard.id, false)}
-                  onPointerDown={(event) =>
-                    handleMarkerPointerDown(billboard, event)
-                  }
-                  onPointerMove={(event) =>
-                    handleMarkerPointerMove(billboard, event)
-                  }
-                  onPointerUp={(event) =>
-                    handleMarkerPointerUp(billboard, event)
-                  }
-                  onPointerCancel={handleMarkerPointerCancel}
-                />
-              ))}
-            </MapScene>
+            <ShirazMap
+              ref={mapRef}
+              billboards={sorted}
+              selectedId={selectedId}
+              editable
+              initialFocus={
+                initialSelected
+                  ? {
+                      lat: initialSelected.lat,
+                      lng: initialSelected.lng,
+                      zoom: 13.2,
+                    }
+                  : null
+              }
+              ariaLabel="نقشه تعاملی مدیریت تابلوهای شیراز"
+              onSelect={(id) => selectBillboard(id, false)}
+              onMarkerDragStart={handleMarkerDragStart}
+              onMarkerDrag={handleMarkerDrag}
+              onMarkerDragEnd={handleMarkerDragEnd}
+            />
 
             <div
               className="map-controls"
@@ -769,7 +716,7 @@ export function MapEditor({
               <button
                 type="button"
                 className="map-control-btn"
-                onClick={() => zoomBy(1.3)}
+                onClick={() => zoomBy("in")}
                 aria-label="بزرگ‌نمایی نقشه"
               >
                 +
@@ -777,7 +724,7 @@ export function MapEditor({
               <button
                 type="button"
                 className="map-control-btn"
-                onClick={() => zoomBy(1 / 1.3)}
+                onClick={() => zoomBy("out")}
                 aria-label="کوچک‌نمایی نقشه"
               >
                 −
@@ -816,8 +763,8 @@ export function MapEditor({
             <span>
               {selected ? (
                 <>
-                  موقعیت: <strong>{toPersianDigits(selected.mapX)}</strong> ،{" "}
-                  <strong>{toPersianDigits(selected.mapY)}</strong>
+                  موقعیت: <strong dir="ltr">{selected.lat.toFixed(5)}</strong> ،{" "}
+                  <strong dir="ltr">{selected.lng.toFixed(5)}</strong>
                 </>
               ) : (
                 "—"
@@ -940,50 +887,34 @@ export function MapEditor({
                       />
                     </div>
                     <div className="form-field">
-                      <label htmlFor="f-mapx">موقعیت افقی نقشه (۰ تا ۱۰۰۰)</label>
-                      <input
-                        id="f-mapx"
-                        type="number"
-                        min={0}
-                        max={1000}
-                        dir="ltr"
-                        value={form.mapX}
-                        onChange={(e) => setField("mapX", e.target.value)}
-                      />
-                    </div>
-                    <div className="form-field">
-                      <label htmlFor="f-mapy">موقعیت عمودی نقشه (۰ تا ۷۰۰)</label>
-                      <input
-                        id="f-mapy"
-                        type="number"
-                        min={0}
-                        max={700}
-                        dir="ltr"
-                        value={form.mapY}
-                        onChange={(e) => setField("mapY", e.target.value)}
-                      />
-                    </div>
-                    <div className="form-field">
-                      <label htmlFor="f-lat">عرض جغرافیایی</label>
+                      <label htmlFor="f-lat">عرض جغرافیایی (Latitude)</label>
                       <input
                         id="f-lat"
                         type="number"
                         step="any"
                         dir="ltr"
                         value={form.lat}
-                        onChange={(e) => setField("lat", e.target.value)}
+                        onChange={(e) => setGeoField("lat", e.target.value)}
                       />
                     </div>
                     <div className="form-field">
-                      <label htmlFor="f-lng">طول جغرافیایی</label>
+                      <label htmlFor="f-lng">طول جغرافیایی (Longitude)</label>
                       <input
                         id="f-lng"
                         type="number"
                         step="any"
                         dir="ltr"
                         value={form.lng}
-                        onChange={(e) => setField("lng", e.target.value)}
+                        onChange={(e) => setGeoField("lng", e.target.value)}
                       />
+                    </div>
+                    <div className="form-field admin-form-grid__full">
+                      <span className="form-field__hint">
+                        موقعیت روی نقشه را می‌توانید مستقیم روی نقشه بکشید یا
+                        مختصات جغرافیایی را وارد کنید. موقعیت قدیمی نقشه
+                        (محاسبه‌شده): X {toPersianDigits(form.mapX)} · Y{" "}
+                        {toPersianDigits(form.mapY)}
+                      </span>
                     </div>
                     <div className="form-field">
                       <label htmlFor="f-width">عرض (متر)</label>
