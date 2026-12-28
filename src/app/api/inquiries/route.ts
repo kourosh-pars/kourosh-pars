@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getSupabaseServerClient } from "@/lib/supabase/server";
+import { createInquiryRecord } from "@/lib/data/server";
 import type { InquiryPayload } from "@/lib/types";
 
 const MAX_LENGTHS = {
@@ -55,29 +55,17 @@ export async function POST(request: Request) {
     );
   }
 
-  const supabase = getSupabaseServerClient();
-  if (!supabase) {
-    return NextResponse.json(
-      {
-        ok: false,
-        error:
-          "سرویس پیام هنوز به Supabase متصل نشده است. لطفاً مستقیم با ما تماس بگیرید.",
-      },
-      { status: 503 },
-    );
-  }
-
-  const { error } = await supabase.from("inquiries").insert({
-    name: payload.name,
-    phone: payload.phone,
-    company: payload.company || null,
-    service: payload.service || null,
-    billboard_code: payload.billboardCode || null,
-    message: payload.message || null,
-  });
-
-  if (error) {
-    console.error("Failed to insert inquiry:", error);
+  try {
+    await createInquiryRecord({
+      name: payload.name,
+      phone: payload.phone,
+      company: payload.company ?? "",
+      service: payload.service ?? "",
+      billboardCode: payload.billboardCode ?? "",
+      message: payload.message ?? "",
+    });
+  } catch (error) {
+    console.error("Failed to store inquiry:", error);
     return NextResponse.json(
       { ok: false, error: "ثبت درخواست انجام نشد. لطفاً دوباره تلاش کنید." },
       { status: 500 },

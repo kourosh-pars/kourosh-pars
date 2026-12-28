@@ -38,6 +38,31 @@ export interface Billboard {
   images: BillboardImage[];
 }
 
+/** Editable scalar fields of a billboard (images are managed separately). */
+export type BillboardFields = Pick<
+  Billboard,
+  | "code"
+  | "title"
+  | "locationName"
+  | "address"
+  | "lat"
+  | "lng"
+  | "mapX"
+  | "mapY"
+  | "status"
+  | "widthM"
+  | "heightM"
+  | "type"
+  | "period"
+  | "priceLabel"
+  | "trafficLabel"
+  | "description"
+  | "isSample"
+  | "featured"
+  | "sortOrder"
+  | "artVariant"
+>;
+
 export interface PortfolioItem {
   id: string;
   title: string;
@@ -59,7 +84,29 @@ export interface InquiryPayload {
   message?: string;
 }
 
+export interface InquiryRecord {
+  id: string;
+  name: string;
+  phone: string;
+  company: string | null;
+  service: string | null;
+  billboardCode: string | null;
+  message: string | null;
+  createdAt: string;
+}
+
+export type DataSource = "supabase" | "local" | "sample";
+
 export interface DataResult<T> {
   data: T;
-  source: "supabase" | "sample";
+  source: DataSource;
+}
+
+export type AdminMode = "local" | "supabase";
+
+export interface AdminSession {
+  mode: AdminMode;
+  email: string;
+  userId?: string;
+  role?: string;
 }

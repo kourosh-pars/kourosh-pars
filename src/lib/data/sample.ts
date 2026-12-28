@@ -9,21 +9,29 @@ import type { Billboard, PortfolioItem } from "@/lib/types";
  * Replace these rows with real inventory in Supabase (see supabase/seed.sql).
  */
 
+const IMAGE_KINDS = ["main", "front", "side", "context"] as const;
+
+const SAMPLE_IMAGE_EXT: Record<(typeof IMAGE_KINDS)[number], string> = {
+  main: "webp",
+  front: "webp",
+  side: "webp",
+  context: "jpg",
+};
+
+const SAMPLE_KIND_LABEL: Record<(typeof IMAGE_KINDS)[number], string> = {
+  main: "اصلی",
+  front: "روبه‌رو",
+  side: "از زاویه کنار",
+  context: "محیطی",
+};
+
 const SAMPLE_IMAGES = (billboardId: string, title: string) =>
-  (["main", "front", "side", "context"] as const).map((kind, index) => ({
+  IMAGE_KINDS.map((kind, index) => ({
     id: `${billboardId}-${kind}`,
     billboardId,
     kind,
-    url: null,
-    alt: `نمای ${
-      kind === "main"
-        ? "اصلی"
-        : kind === "front"
-          ? "روبه‌رو"
-          : kind === "side"
-            ? "از زاویه کنار"
-            : "محیطی"
-    } — ${title} (داده نمونه)`,
+    url: `/billboards/${billboardId}-${kind}.${SAMPLE_IMAGE_EXT[kind]}`,
+    alt: `نمای ${SAMPLE_KIND_LABEL[kind]} — ${title} (تصویر نمونه)`,
     sortOrder: index,
   }));
 

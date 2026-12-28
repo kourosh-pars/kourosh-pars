@@ -70,21 +70,24 @@ values
    true, false, 10, 9)
 on conflict (id) do nothing;
 
+-- Sample photos live in public/billboards/<id>-<kind>.<ext> (see
+-- public/billboards/CREDITS.md for Wikimedia Commons attribution). Admins can
+-- later upload real photographs through the admin panel, which overrides url.
 insert into public.billboard_images (id, billboard_id, kind, url, alt, sort_order)
 select
   b.id || '-' || k.kind,
   b.id,
   k.kind,
-  null,
-  'نمای ' || k.label || ' — ' || b.title || ' (داده نمونه)',
+  '/billboards/' || b.id || '-' || k.kind || '.' || k.ext,
+  'نمای ' || k.label || ' — ' || b.title || ' (تصویر نمونه)',
   k.sort_order
 from public.billboards b
 cross join (values
-  ('main', 'اصلی', 0),
-  ('front', 'روبه‌رو', 1),
-  ('side', 'از زاویه کنار', 2),
-  ('context', 'محیطی', 3)
-) as k(kind, label, sort_order)
+  ('main', 'اصلی', 0, 'webp'),
+  ('front', 'روبه‌رو', 1, 'webp'),
+  ('side', 'از زاویه کنار', 2, 'webp'),
+  ('context', 'محیطی', 3, 'jpg')
+) as k(kind, label, sort_order, ext)
 on conflict (id) do nothing;
 
 insert into public.portfolio_items

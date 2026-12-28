@@ -9,11 +9,15 @@ import { ContactSection } from "@/components/ContactSection";
 import { Footer } from "@/components/Footer";
 import { Reveal } from "@/components/Reveal";
 import { getBillboards, getPortfolio } from "@/lib/data/content";
+import { isAdminAuthenticated } from "@/lib/admin/auth";
+
+export const dynamic = "force-dynamic";
 
 export default async function Home() {
-  const [billboardsResult, portfolioResult] = await Promise.all([
+  const [billboardsResult, portfolioResult, isAdmin] = await Promise.all([
     getBillboards(),
     getPortfolio(),
+    isAdminAuthenticated(),
   ]);
 
   const featured =
@@ -30,6 +34,7 @@ export default async function Home() {
         <BillboardMap
           billboards={billboardsResult.data}
           source={billboardsResult.source}
+          isAdmin={isAdmin}
         />
         <Services />
 
